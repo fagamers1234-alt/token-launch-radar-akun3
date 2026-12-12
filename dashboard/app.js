@@ -1,4 +1,4 @@
-// Token Launch Radar — dashboard logic (Akun 3, model akun3-odds-2).
+// Token Launch Radar — dashboard logic (Akun 3, model akun3-odds-3).
 //
 // Renders window.RADAR (written by main.ts as data.js beside this page) with
 // no network: search, category / chain / watchlist / min-TVL filters, sorting,
@@ -64,13 +64,16 @@
   var ov = D.odds_validation;
   $('validation-text').textContent =
     'Size curve: fitted on ' + cal.n + ' launched peers (log10(mcap/TVL) = ' +
-    cal.intercept.toFixed(3) + ' + ' + cal.slope.toFixed(3) + ' × log10(TVL/$5M), R² ' +
+    cal.intercept.toFixed(3) + ' + ' + cal.slope.toFixed(3) + ' × log10(TVL/$5M)' +
+    (cal.degree === 2 ? ' + ' + cal.quad.toFixed(3) + ' × log10(TVL/$5M)²' : '') + ', R² ' +
     cal.r2.toFixed(3) + '). Held-out random 80/20: MAE ' + cal.heldout_mae_log10.toFixed(3) +
     ' in log10 (median-ratio baseline ' + cal.heldout_baseline_mae_log10.toFixed(3) +
-    ', i.e. about ×' + Math.pow(10, cal.heldout_mae_log10).toFixed(1) + ' vs ×' +
-    Math.pow(10, cal.heldout_baseline_mae_log10).toFixed(1) + '). Walk-forward (train listed before 2025-06-01, n=' +
+    ', i.e. median factor ×' + cal.heldout_median_factor.toFixed(1) + ' vs ×' +
+    cal.heldout_baseline_median_factor.toFixed(1) + '). Walk-forward (train listed before 2025-06-01, n=' +
     cal.walkforward_train_n + '; test after, n=' + cal.walkforward_test_n + '): MAE ' +
     cal.walkforward_mae_log10.toFixed(3) + ' vs baseline ' + cal.walkforward_baseline_mae_log10.toFixed(3) +
+    ' (median factor ×' + cal.walkforward_median_factor.toFixed(1) + ' vs ×' +
+    cal.walkforward_baseline_median_factor.toFixed(1) + ')' +
     '. Launch odds (n=' + ov.n + ' non-wrapped protocols): held-out AUC ' + aucTxt +
     ', Brier ' + brierTxt + '; walk-forward (train n=' + ov.walkforward_train_n + ', test n=' +
     ov.walkforward_test_n + '): AUC ' + ov.walkforward_auc.toFixed(3) + ', Brier ' +
@@ -79,10 +82,15 @@
   $('formula-text').textContent =
     'implied value = TVL × size multiple × growth multiple × maturity multiple × launch odds\n\n' +
     'size multiple     10^(' + cal.intercept.toFixed(4) + ' + ' + cal.slope.toFixed(4) +
-    ' × log10(TVL / $5M)), fitted on ' + cal.n + ' launched peers, clamped to [0.08, 0.70]\n' +
+    ' × log10(TVL / $5M)' + (cal.degree === 2 ? ' + ' + cal.quad.toFixed(4) + ' × log10(TVL / $5M)²' : '') +
+    '), fitted on ' + cal.n + ' launched peers, clamped to [0.08, 0.70]\n' +
     'growth multiple   1 + clamp(7-day TVL change, −50%, +100%) ÷ 100 × 0.6\n' +
     'maturity multiple 0.75 + 0.25 × min(days listed, 1095) ÷ 1095 (unknown age: 365 days)\n' +
-    'launch odds       clamp(0.30 + 0.22 × age score + 0.18 × size score, 0.15, 0.90)';
+    'launch odds       ensemble (average) of a fitted logistic regression and a seeded extra-trees forest\n' +
+    '                  over 15 features: log TVL (+square+cube), age (+square), 7-day momentum, chain\n' +
+    '                  breadth, leave-one-out chain launched-rate and category launched-share, name\n' +
+    '                  shape and keywords, TVL and age ranks inside the category — trained on the\n' +
+    '                  non-wrapped protocols, validated held-out and walk-forward (see above)';
 
   // ---- filter options -----------------------------------------------------
   function fillOptions(select, values) {
