@@ -1,4 +1,4 @@
-// Token Launch Radar — dashboard logic (Akun 3, model akun3-odds-1).
+// Token Launch Radar — dashboard logic (Akun 3, model akun3-odds-2).
 //
 // Renders window.RADAR (written by main.ts as data.js beside this page) with
 // no network: search, category / chain / watchlist / min-TVL filters, sorting,
@@ -11,7 +11,7 @@
   var D = window.RADAR;
   if (!D || !Array.isArray(D.rows)) {
     document.getElementById('board-body').innerHTML =
-      '<tr><td colspan="10">No radar data loaded.</td></tr>';
+      '<tr><td colspan="12">No radar data loaded.</td></tr>';
     return;
   }
 
@@ -39,16 +39,50 @@
   function oddsClass(o) { return o >= 0.6 ? 'high' : o >= 0.4 ? 'mid' : 'low'; }
 
   // ---- header stats -------------------------------------------------------
+  $('stat-counted').textContent = String(D.total_counted);
   $('stat-rows').textContent = String(D.board_size);
+  $('stat-cal').textContent = String(D.calibration.n);
   $('stat-board').textContent = String(D.board_size);
   $('stat-watch').textContent = D.watchlist_size + ' / ' + D.watchlist_size;
   $('stat-total').textContent = money(D.total_implied_usd);
   $('stat-top').textContent = D.rows.length ? D.rows[0].name : '—';
+  var aucTxt = D.odds_validation.heldout_auc.toFixed(3);
+  var brierTxt = D.odds_validation.heldout_brier.toFixed(3);
+  $('stat-auc').textContent = aucTxt;
+  $('stat-brier').textContent = brierTxt;
+  $('lede-auc').textContent = aucTxt;
+  $('lede-brier').textContent = brierTxt;
   $('snapshot-meta').textContent =
     'Snapshot ' + D.as_of + ' · ' + D.source + ' · watchlist floor ' +
-    money(D.floor_usd) + ' TVL · ' + D.board_size + ' rows (' +
-    D.watchlist_size + ' watchlist + ' + D.early_size + ' early) · model ' +
-    D.model_version;
+    money(D.floor_usd) + ' TVL · ' + D.total_counted + ' counted, ' +
+    D.board_size + ' rows (' + D.watchlist_size + ' watchlist + ' +
+    D.early_size + ' early), ' + D.launched_count + ' already trading · model ' +
+    D.model_version + ' · size curve fitted on ' + D.calibration.n +
+    ' launched peers (R² ' + D.calibration.r2.toFixed(3) + ')';
+  // ---- method tab: validation + fitted formula ---------------------------
+  var cal = D.calibration;
+  var ov = D.odds_validation;
+  $('validation-text').textContent =
+    'Size curve: fitted on ' + cal.n + ' launched peers (log10(mcap/TVL) = ' +
+    cal.intercept.toFixed(3) + ' + ' + cal.slope.toFixed(3) + ' × log10(TVL/$5M), R² ' +
+    cal.r2.toFixed(3) + '). Held-out random 80/20: MAE ' + cal.heldout_mae_log10.toFixed(3) +
+    ' in log10 (median-ratio baseline ' + cal.heldout_baseline_mae_log10.toFixed(3) +
+    ', i.e. about ×' + Math.pow(10, cal.heldout_mae_log10).toFixed(1) + ' vs ×' +
+    Math.pow(10, cal.heldout_baseline_mae_log10).toFixed(1) + '). Walk-forward (train listed before 2025-06-01, n=' +
+    cal.walkforward_train_n + '; test after, n=' + cal.walkforward_test_n + '): MAE ' +
+    cal.walkforward_mae_log10.toFixed(3) + ' vs baseline ' + cal.walkforward_baseline_mae_log10.toFixed(3) +
+    '. Launch odds (n=' + ov.n + ' non-wrapped protocols): held-out AUC ' + aucTxt +
+    ', Brier ' + brierTxt + '; walk-forward (train n=' + ov.walkforward_train_n + ', test n=' +
+    ov.walkforward_test_n + '): AUC ' + ov.walkforward_auc.toFixed(3) + ', Brier ' +
+    ov.walkforward_brier.toFixed(3) + '. Rank ranges: 10th–90th percentile over ' +
+    D.bootstrap.replicates + ' seeded bootstrap refits of the size curve. These numbers are computed from the same sealed snapshot at build time — they are the model checking itself, not an external score.';
+  $('formula-text').textContent =
+    'implied value = TVL × size multiple × growth multiple × maturity multiple × launch odds\n\n' +
+    'size multiple     10^(' + cal.intercept.toFixed(4) + ' + ' + cal.slope.toFixed(4) +
+    ' × log10(TVL / $5M)), fitted on ' + cal.n + ' launched peers, clamped to [0.08, 0.70]\n' +
+    'growth multiple   1 + clamp(7-day TVL change, −50%, +100%) ÷ 100 × 0.6\n' +
+    'maturity multiple 0.75 + 0.25 × min(days listed, 1095) ÷ 1095 (unknown age: 365 days)\n' +
+    'launch odds       clamp(0.30 + 0.22 × age score + 0.18 × size score, 0.15, 0.90)';
 
   // ---- filter options -----------------------------------------------------
   function fillOptions(select, values) {
@@ -106,7 +140,16 @@
     growth: function (a, b) { return (b.change_7d || 0) - (a.change_7d || 0); },
     age: function (a, b) { return (b.age_days || 0) - (a.age_days || 0); },
     odds: function (a, b) { return b.launch_odds - a.launch_odds; },
+    farm: function (a, b) { return b.farm_expected_usd_per_hour - a.farm_expected_usd_per_hour; },
   };
+
+  function verdictClass(v) {
+    return v === 'Strong' ? 'strong' : v === 'Worth it' ? 'worth' : v === 'Marginal' ? 'marginal' : 'skip';
+  }
+  function farmPerHour(r) {
+    var v = r.farm_expected_usd_per_hour;
+    return (v < 0 ? '−$' : '$') + Math.abs(v).toFixed(v >= 100 || v <= -100 ? 0 : 1) + '/h';
+  }
 
   function filtered() {
     var q = state.q.trim().toLowerCase();
@@ -140,9 +183,11 @@
       '<td class="num ' + gCls + '">' + pct(g) + '</td>' +
       '<td class="num">' + age + '</td>' +
       '<td class="num"><strong>' + money(r.implied_value_usd) + '</strong></td>' +
+      '<td class="num">#' + r.rank_lo + '–#' + r.rank_hi + '</td>' +
       '<td class="num"><span class="odds ' + oddsClass(r.launch_odds) + '">' +
         Math.round(r.launch_odds * 100) + '%</span></td>' +
-      '<td class="num">$' + r.farm_capital_usd + '</td>' +
+      '<td class="num">' + farmPerHour(r) + '</td>' +
+      '<td><span class="verdict ' + verdictClass(r.farm_verdict) + '">' + esc(r.farm_verdict) + '</span></td>' +
       '</tr>';
   }
 
@@ -150,7 +195,7 @@
   function renderBoard() {
     var rows = filtered();
     $('board-body').innerHTML = rows.map(rowHtml).join('') ||
-      '<tr><td colspan="10">No protocols match these filters.</td></tr>';
+      '<tr><td colspan="12">No protocols match these filters.</td></tr>';
     $('count').textContent = rows.length + ' of ' + D.board_size +
       ' protocols · sorted by ' + ($('sort').selectedOptions[0] || {}).textContent;
     Array.prototype.forEach.call($('board-body').querySelectorAll('tr[data-slug]'), function (tr) {
@@ -192,6 +237,8 @@
         (r.watchlist ? ' · WATCHLIST' : '') + '</p>' +
       '<h3>Implied value: ' + money(r.implied_value_usd) + '</h3>' +
       '<p>The snapshot records no token for this protocol. The value below is this entry\u2019s own claim, from the snapshot\u2019s figures alone.</p>' +
+      '<p>Bootstrap rank range (10th–90th percentile over ' + D.bootstrap.replicates +
+      ' refits of the size curve): <strong>#' + r.rank_lo + '–#' + r.rank_hi + '</strong>.</p>' +
       '<table class="breakdown"><tbody>' +
       '<tr><td>TVL</td><td>' + money(r.tvl_usd) + '</td></tr>' +
       '<tr><td>× size multiple (log-tiered)</td><td>' + r.size_multiple.toFixed(2) + ' → ' + money(base) + '</td></tr>' +
@@ -206,9 +253,14 @@
       '<div><dt>Hold at least</dt><dd>' + r.farm_hold_days + ' days</dd></div>' +
       '<div><dt>Setup gas ≈</dt><dd>$' + (r.farm_capital_usd >= 200 ? 8 : 4) + '</dd></div>' +
       '<div><dt>Weekly gas ≈</dt><dd>$2</dd></div>' +
+      '<div><dt>Farm time</dt><dd>' + r.farm_hours + ' h</dd></div>' +
+      '<div><dt>Farm cost</dt><dd>$' + r.farm_cost_usd + '</dd></div>' +
+      '<div><dt>Expected $/hour</dt><dd>' + farmPerHour(r) + '</dd></div>' +
+      '<div><dt>Verdict</dt><dd><span class="verdict ' + verdictClass(r.farm_verdict) + '">' + esc(r.farm_verdict) + '</span></dd></div>' +
       '</dl>' +
       '<p>Farmer pool at a 5% launch allocation: <strong>' + money(r.farmer_pool_5pct_usd) +
-      '</strong> — a scenario, not a promise, and never a prediction of whether or when a token is issued.</p>' +
+      '</strong> — a scenario, not a promise, and never a prediction of whether or when a token is issued. ' +
+      'The verdict prices the plan at a stated 1,000-farmer split of that pool, weighted by launch odds, minus gas, per hour of farm time — a way to compare rows, not a promise of earnings.</p>' +
       '<h3>Farm plan</h3>' +
       '<ol class="steps">' + r.farm_steps.map(function (s) {
         return '<li>' + esc(s) + '</li>';
