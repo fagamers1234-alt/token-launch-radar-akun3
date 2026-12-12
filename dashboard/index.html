@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Launch Radar — 198 pre-token protocols, ranked by implied launch value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div>
+      <p class="kicker">TOKEN LAUNCH RADAR &middot; AKUN3-ODDS-1</p>
+      <h1>Which protocol without a token would be worth the most if it launched one?</h1>
+      <p class="lede">A board of the <strong id="stat-rows">198</strong> pre-token protocols a sealed DefiLlama snapshot records, ranked by an implied launch value built only from the snapshot's own figures — TVL, seven-day growth, and how long each has run with no token recorded. Every row carries the steps to farm it, what they cost, and how long they take.</p>
+      <p class="meta" id="snapshot-meta">Snapshot …</p>
+    </div>
+    <dl class="stats">
+      <div><dt>Board rows</dt><dd id="stat-board">—</dd></div>
+      <div><dt>Watchlist covered</dt><dd id="stat-watch">—</dd></div>
+      <div><dt>Total implied value</dt><dd id="stat-total">—</dd></div>
+      <div><dt>Top protocol</dt><dd id="stat-top">—</dd></div>
+    </dl>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist" aria-label="Views">
+  <button type="button" data-tab="board" class="active" role="tab" aria-selected="true">Board</button>
+  <button type="button" data-tab="live" role="tab" aria-selected="false">Already trading</button>
+  <button type="button" data-tab="method" role="tab" aria-selected="false">How the model works</button>
+</nav>
+
+<main>
+  <section id="tab-board" class="tab-panel">
+    <div class="toolbar" role="search">
+      <label>Search <input id="q" type="search" placeholder="Name, slug or category…" autocomplete="off"></label>
+      <label>Category <select id="category"><option value="">All categories</option></select></label>
+      <label>Chain <select id="chain"><option value="">All chains</option></select></label>
+      <label>Min TVL <select id="min-tvl">
+        <option value="0">Any TVL</option>
+        <option value="50000000">$50M+</option>
+        <option value="100000000">$100M+</option>
+        <option value="500000000">$500M+</option>
+        <option value="1000000000">$1B+</option>
+      </select></label>
+      <label class="check"><input id="watchlist-only" type="checkbox"> Watchlist only</label>
+      <label>Sort <select id="sort">
+        <option value="rank">Rank (implied value)</option>
+        <option value="implied">Implied value</option>
+        <option value="tvl">TVL</option>
+        <option value="growth">7-day growth</option>
+        <option value="age">Age (days listed)</option>
+        <option value="odds">Launch odds</option>
+      </select></label>
+    </div>
+    <p class="count" id="count">—</p>
+    <div class="table-wrap">
+      <table id="board">
+        <thead><tr>
+          <th class="num">#</th><th>Protocol</th><th>Category</th><th>Chains</th>
+          <th class="num">TVL</th><th class="num">7-day</th><th class="num">Age</th>
+          <th class="num">Implied value</th><th class="num">Launch odds</th><th class="num">Farm $</th>
+        </tr></thead>
+        <tbody id="board-body"></tbody>
+      </table>
+    </div>
+    <p class="hint">Click a row for the detail view: the value breakdown, the farm plan with costs and times, and the farm economics. “Records no token” means the snapshot records none — it is not proof a protocol has none.</p>
+  </section>
+
+  <section id="tab-live" class="tab-panel" hidden>
+    <h2>Already trading — the market's own values, kept apart</h2>
+    <p>These protocols record a token, so they are <strong>not</strong> ranked on the board. Their market capitalisation is the market's own figure, never this model's. They are shown so a reader can tell at a glance which protocols are still to come and which already trade.</p>
+    <div class="table-wrap">
+      <table id="live-table">
+        <thead><tr>
+          <th>Protocol</th><th>Category</th><th>Chains</th>
+          <th class="num">TVL</th><th class="num">Market cap</th><th class="num">7-day</th>
+        </tr></thead>
+        <tbody id="live-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-method" class="tab-panel" hidden>
+    <h2>How the model works</h2>
+    <p>The board's implied value is this entry's own claim, built only from the snapshot's figures. No protocol name is ever special-cased: the same function scores every row.</p>
+    <pre class="formula">implied value = TVL × size multiple × growth multiple × maturity multiple × launch odds
+
+size multiple     0.55 at $5M of TVL, falling log-linearly to 0.14 at very large TVL
+                  (a giant protocol's token is worth a smaller share of its TVL)
+growth multiple   1 + clamp(7-day TVL change, −50%, +100%) ÷ 100 × 0.6
+maturity multiple 0.75 + 0.25 × min(days listed, 1095) ÷ 1095 (unknown age: 365 days)
+launch odds       clamp(0.30 + 0.22 × age score + 0.18 × size score, 0.15, 0.90)</pre>
+    <h3>Who gets ranked</h3>
+    <p>A protocol is ranked when the snapshot records no token for it (no market cap, no CoinGecko id, no symbol) <em>and</em> it is not a wrapped, staked or bridged product of a token that already trades: its category is not Bridge, Canonical Bridge, Liquid Staking, Liquid Restaking, Restaked BTC or CEX; its name carries no whole word “wrapped”, “staked” or “staking”; it ends in no version marker; and it begins with no exchange's name. That is the same rule the snapshot's own watchlist uses — the watchlist is the floor, never the ceiling, so the board also ranks the 158 rankable protocols the list leaves out.</p>
+    <h3>Farm plans</h3>
+    <p>Each row's plan is generated from the protocol's own category, chains, TVL and age: a core action for its category, a weekly qualifying action, a hold of 30–90 days, and an exit plan. Every step states its cost and its time. The “farmer pool” figure is a scenario — 5% of the implied value, if a launch ever allocated that much to farmers — never a promise, and never a prediction of whether or when a token is issued.</p>
+    <h3>What this board does not do</h3>
+    <p>It does not predict whether or when any protocol issues a token. It does not say a protocol has no token — only that its DefiLlama record carries none. Wrapped, staked and bridged products of tokens that already trade are kept off the board, because ranking them would restate the market, not find launches.</p>
+  </section>
+</main>
+
+<aside id="drawer" aria-label="Protocol detail" hidden>
+  <button type="button" id="drawer-close" aria-label="Close detail">×</button>
+  <div id="drawer-body"></div>
+</aside>
+
+<footer>
+  <p>Token Launch Radar · model akun3-odds-1 · Built from a sealed DefiLlama snapshot (see the snapshot line above). Static page: no network, no fetch, no framework. Implied values are this entry's own claims, never make.fun's.</p>
+</footer>
+
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
