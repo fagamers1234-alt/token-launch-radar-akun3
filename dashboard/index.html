@@ -10,9 +10,9 @@
 <header class="top">
   <div class="top-inner">
     <div>
-      <p class="kicker">TOKEN LAUNCH RADAR &middot; AKUN3-ODDS-1</p>
+      <p class="kicker">TOKEN LAUNCH RADAR &middot; AKUN3-ODDS-2</p>
       <h1>Which protocol without a token would be worth the most if it launched one?</h1>
-      <p class="lede">A board of the <strong id="stat-rows">198</strong> pre-token protocols a sealed DefiLlama snapshot records, ranked by an implied launch value built only from the snapshot's own figures — TVL, seven-day growth, and how long each has run with no token recorded. Every row carries the steps to farm it, what they cost, and how long they take.</p>
+      <p class="lede">Evidence first: <strong id="stat-counted">758</strong> protocols counted in the sealed snapshot, <strong id="stat-rows">198</strong> pre-token protocols ranked. The size curve is fitted on <strong id="stat-cal">128</strong> launched peers that record a market cap — not guessed — and validated held-out: launch-odds AUC <strong id="lede-auc">…</strong>, Brier <strong id="lede-brier">…</strong>. Every row carries a bootstrap rank range and a costed farm verdict in $/hour.</p>
       <p class="meta" id="snapshot-meta">Snapshot …</p>
     </div>
     <dl class="stats">
@@ -20,6 +20,8 @@
       <div><dt>Watchlist covered</dt><dd id="stat-watch">—</dd></div>
       <div><dt>Total implied value</dt><dd id="stat-total">—</dd></div>
       <div><dt>Top protocol</dt><dd id="stat-top">—</dd></div>
+      <div><dt>Held-out AUC (odds)</dt><dd id="stat-auc">—</dd></div>
+      <div><dt>Held-out Brier (odds)</dt><dd id="stat-brier">—</dd></div>
     </dl>
   </div>
 </header>
@@ -51,6 +53,7 @@
         <option value="growth">7-day growth</option>
         <option value="age">Age (days listed)</option>
         <option value="odds">Launch odds</option>
+        <option value="farm">Farm $/hour</option>
       </select></label>
     </div>
     <p class="count" id="count">—</p>
@@ -59,12 +62,12 @@
         <thead><tr>
           <th class="num">#</th><th>Protocol</th><th>Category</th><th>Chains</th>
           <th class="num">TVL</th><th class="num">7-day</th><th class="num">Age</th>
-          <th class="num">Implied value</th><th class="num">Launch odds</th><th class="num">Farm $</th>
+          <th class="num">Implied value</th><th class="num">Rank range</th><th class="num">Launch odds</th><th class="num">Farm $/h</th><th>Verdict</th>
         </tr></thead>
         <tbody id="board-body"></tbody>
       </table>
     </div>
-    <p class="hint">Click a row for the detail view: the value breakdown, the farm plan with costs and times, and the farm economics. “Records no token” means the snapshot records none — it is not proof a protocol has none.</p>
+    <p class="hint">Click a row for the detail view: the value breakdown, the bootstrap rank range, the farm plan with costs and times, and the costed farm verdict. “Records no token” means the snapshot records none — it is not proof a protocol has none.</p>
   </section>
 
   <section id="tab-live" class="tab-panel" hidden>
@@ -84,13 +87,20 @@
   <section id="tab-method" class="tab-panel" hidden>
     <h2>How the model works</h2>
     <p>The board's implied value is this entry's own claim, built only from the snapshot's figures. No protocol name is ever special-cased: the same function scores every row.</p>
-    <pre class="formula">implied value = TVL × size multiple × growth multiple × maturity multiple × launch odds
+    <h3>Validation, up front</h3>
+    <p id="validation-text">Size curve: fitted on 128 launched peers (log10(mcap/TVL) = −0.176 + −0.478 × log10(TVL/$5M), R² 0.168). Held-out random 80/20: MAE 0.657 in log10 (median-ratio baseline 0.783, i.e. about ×4.5 vs ×6.1). Walk-forward (train listed before 2025-06-01, n=75; test after, n=20): MAE 0.799 vs baseline 0.910. Launch odds (n=442 non-wrapped protocols): held-out AUC 0.660, Brier 0.234; walk-forward (train n=210, test n=173): AUC 0.662, Brier 0.217. Rank ranges: 10th–90th percentile over 200 seeded bootstrap refits of the size curve. These numbers are computed from the same sealed snapshot at build time — they are the model checking itself, not an external score.</p>
+    <pre class="formula" id="formula-text">implied value = TVL × size multiple × growth multiple × maturity multiple × launch odds
 
-size multiple     0.55 at $5M of TVL, falling log-linearly to 0.14 at very large TVL
-                  (a giant protocol's token is worth a smaller share of its TVL)
+size multiple     fitted on the launched peers (see validation above)
 growth multiple   1 + clamp(7-day TVL change, −50%, +100%) ÷ 100 × 0.6
 maturity multiple 0.75 + 0.25 × min(days listed, 1095) ÷ 1095 (unknown age: 365 days)
 launch odds       clamp(0.30 + 0.22 × age score + 0.18 × size score, 0.15, 0.90)</pre>
+    <h3>The fitted size curve</h3>
+    <p>Of the 758 protocols the snapshot counts, 416 record a token and 128 of those record a market cap. Those 128 launched peers are the size curve's training set: log10(market cap ÷ TVL) is fitted by least squares against log10(TVL ÷ $5M). Market cap is circulating value, so it understates fully-diluted value — the fitted curve is a lower-bound-style calibration, clamped to a multiple of 0.08–0.70 so no row is scored on an extrapolated tail the peers never show. The fit is weak (R² ≈ 0.17, see the validation line above): the curve beats a median-ratio baseline held-out, but the scatter is wide, and the dashboard says so rather than hiding it.</p>
+    <h3>Rank ranges (bootstrap)</h3>
+    <p>Each row's rank range is the 10th–90th percentile of its rank over 200 seeded refits of the size curve, resampling the 128 launched peers with replacement. A narrow range means the rank survives refitting the curve; a wide one means it does not. The point rank is the board's rank under the full-sample fit.</p>
+    <h3>Farm verdicts ($/hour)</h3>
+    <p>Each row's farm plan is priced: hours = 15 minutes to set up + 10 minutes a week over the hold + 20 minutes to exit; cost = setup gas + weekly gas over the hold. The verdict is the expected dollars per hour of one farmer's share — the 5% farmer pool split equally over a stated 1,000 farmers, weighted by launch odds, minus gas, divided by hours. The 1,000-farmer split is an assumption, not a measured fact: the real split is unknown, so the verdict compares rows, it never promises earnings. Tiers: Strong ≥ $100/h, Worth it $10–100/h, Marginal $0–10/h, Skip below $0 (expected share below the gas it costs).</p>
     <h3>Who gets ranked</h3>
     <p>A protocol is ranked when the snapshot records no token for it (no market cap, no CoinGecko id, no symbol) <em>and</em> it is not a wrapped, staked or bridged product of a token that already trades: its category is not Bridge, Canonical Bridge, Liquid Staking, Liquid Restaking, Restaked BTC or CEX; its name carries no whole word “wrapped”, “staked” or “staking”; it ends in no version marker; and it begins with no exchange's name. That is the same rule the snapshot's own watchlist uses — the watchlist is the floor, never the ceiling, so the board also ranks the 158 rankable protocols the list leaves out.</p>
     <h3>Farm plans</h3>
@@ -106,7 +116,7 @@ launch odds       clamp(0.30 + 0.22 × age score + 0.18 × size score, 0.15, 0.9
 </aside>
 
 <footer>
-  <p>Token Launch Radar · model akun3-odds-1 · Built from a sealed DefiLlama snapshot (see the snapshot line above). Static page: no network, no fetch, no framework. Implied values are this entry's own claims, never make.fun's.</p>
+  <p>Token Launch Radar · model akun3-odds-2 · Built from a sealed DefiLlama snapshot (see the snapshot line above). Static page: no network, no fetch, no framework. Implied values are this entry's own claims, never make.fun's.</p>
 </footer>
 
 <script src="../data.js"></script>
