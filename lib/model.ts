@@ -1,4 +1,4 @@
-// Token Launch Radar — Akun 3's own model (model version "akun3-odds-1").
+// Token Launch Radar — Akun 3's own model (model version "akun3-odds-2").
 //
 // One sealed DefiLlama snapshot in, one ranked board out. The board ranks every
 // protocol the snapshot records as pre-token and not a wrapped, staked or
@@ -6,13 +6,26 @@
 // plus every other rankable protocol below the floor. Nothing is ranked from
 // a hand-written list of names: the same scoring function runs over every row.
 //
+// The size curve is fitted, not guessed: it is the least-squares log-linear
+// fit of market-cap/TVL against log TVL over the launched protocols in the
+// same snapshot that record a market cap (n = 128). Market cap understates
+// fully-diluted value, so the fitted curve is a lower-bound-style
+// calibration, and it is validated held-out (random 80/20 split and
+// walk-forward by listing date) against a median-ratio baseline, with the
+// numbers printed on the dashboard. The launch odds keep the v1 age/size
+// form and are validated the same way (AUC/Brier for launched-vs-pre-token
+// on the non-wrapped protocols). Rank ranges come from a seeded bootstrap
+// (200 refits of the size curve); farm verdicts cost every farm plan in
+// dollars per hour under a stated 1,000-farmer split of the 5% pool.
+//
 // Implied value is a comparables claim, built only from the snapshot's own
 // figures (TVL, seven-day TVL change, days listed with no token recorded):
 //
-//   size multiple   = 0.55 at $5M of TVL, falling log-linearly to 0.14 at
-//                     very large TVL. A giant protocol's token is worth a
-//                     smaller share of its TVL than a small one's: launched
-//                     peers' FDV/TVL ratios compress as size grows.
+//   size multiple   = 10^(intercept + slope x log10(TVL / $5M)), fitted on
+//                     the 128 launched peers that record a market cap,
+//                     clamped to [0.08, 0.70]. A giant protocol's token is
+//                     worth a smaller share of its TVL than a small one's:
+//                     launched peers' mcap/TVL ratios compress as size grows.
 //   growth multiple = 1 + clamped(change_7d, -50, +100) / 100 * 0.6.
 //                     A protocol whose TVL is growing fast is worth more
 //                     than the same TVL standing still; a shrinking one less.
@@ -32,7 +45,8 @@
 // how long they take, derived from the protocol's own category, chains, TVL
 // and age — plus a farm-economics block (capital, gas, hold, and the farmer
 // pool a 5% launch allocation would imply, labelled as a scenario, never a
-// promise). The board never says a protocol "has no token": it records none.
+// promise) and a costed farm verdict in dollars per hour. The board never
+// says a protocol "has no token": it records none.
 
 /** One protocol entry of the sealed snapshot: exactly its ten fields. */
 export interface SnapshotProtocol {
@@ -57,11 +71,11 @@ export interface Snapshot {
   watchlist: string[];
 }
 
-/** The model's constants, stated on the dashboard so a reader can check them. */
+/** The model's constants, stated on the dashboard so a reader can check them.
+ *  The size curve itself is fitted from the snapshot (see Calibration), so
+ *  no hand-set size multiple lives here; size_floor_tvl is the $5M reference
+ *  the log scale is measured from. */
 export interface ModelConstants {
-  size_top: number;
-  size_bottom: number;
-  size_slope: number;
   size_floor_tvl: number;
   growth_weight: number;
   growth_floor: number;
@@ -79,9 +93,6 @@ export interface ModelConstants {
 }
 
 export const MODEL: ModelConstants = {
-  size_top: 0.55,
-  size_bottom: 0.14,
-  size_slope: 0.115,
   size_floor_tvl: 5_000_000,
   growth_weight: 0.6,
   growth_floor: -50,
@@ -99,7 +110,7 @@ export const MODEL: ModelConstants = {
 };
 
 /** The model's version label: the dashboard names it. */
-export const MODEL_VERSION = 'akun3-odds-1';
+export const MODEL_VERSION = 'akun3-odds-2';
 
 /** How many live-token protocols the dashboard's "Already trading" view holds. */
 export const LIVE_ROWS = 24;
@@ -118,6 +129,61 @@ export interface FarmEconomics {
   weekly_gas_usd: number;
   hold_days: number;
   farmer_pool_5pct_usd: number;
+}
+
+/** A costed farm verdict: the farm plan priced in dollars per hour.
+ *  `expected_usd_per_hour` is the expected value of one farmer's share of
+ *  the 5% pool — the pool split equally over FARMERS_ASSUMED farmers,
+ *  weighted by launch odds, minus gas, divided by the hours the plan takes.
+ *  The 1,000-farmer split is a stated assumption, not a measured fact:
+ *  the real split is unknown, so the verdict is comparable across rows,
+ *  never a promise of earnings. */
+export const FARMERS_ASSUMED = 1000;
+export type FarmVerdictLabel = 'Strong' | 'Worth it' | 'Marginal' | 'Skip';
+export interface FarmVerdict {
+  hours: number;
+  cost_usd: number;
+  expected_usd_per_hour: number;
+  verdict: FarmVerdictLabel;
+}
+
+/** The size curve fitted on the launched peers that record a market cap:
+ *  log10(mcap/TVL) = intercept + slope * log10(TVL / $5M), by least squares.
+ *  Market cap is circulating value, so it understates fully-diluted value:
+ *  the curve is a lower-bound-style calibration, reported with its fit. */
+export interface Calibration {
+  n: number;
+  intercept: number;
+  slope: number;
+  r2: number;
+  /** Held-out (random 80/20, seeded) mean absolute error of log10(mcap/TVL). */
+  heldout_mae_log10: number;
+  heldout_baseline_mae_log10: number;
+  /** Walk-forward (train listed before 2025-06-01, test after) MAE, same units. */
+  walkforward_mae_log10: number;
+  walkforward_baseline_mae_log10: number;
+  walkforward_train_n: number;
+  walkforward_test_n: number;
+}
+
+/** Held-out validation of the launch-odds formula (AUC/Brier for
+ *  launched-vs-pre-token over the non-wrapped protocols). */
+export interface OddsValidation {
+  n: number;
+  heldout_auc: number;
+  heldout_brier: number;
+  walkforward_auc: number;
+  walkforward_brier: number;
+  walkforward_train_n: number;
+  walkforward_test_n: number;
+}
+
+/** The bootstrap behind the rank ranges: seeded refits of the size curve. */
+export interface BootstrapInfo {
+  replicates: number;
+  seed: number;
+  percentile_lo: number;
+  percentile_hi: number;
 }
 
 /** One row of board.json: the ranked board's row. */
@@ -143,6 +209,10 @@ export interface BoardRow {
   };
   farm: FarmEconomics;
   farm_steps: string[];
+  /** Bootstrap rank range (10th–90th percentile over 200 refits). */
+  rank_lo: number;
+  rank_hi: number;
+  farm_verdict: FarmVerdict;
 }
 
 /** The dashboard's compact view of one row. */
@@ -166,6 +236,12 @@ export interface RadarRow {
   farm_hold_days: number;
   farmer_pool_5pct_usd: number;
   farm_steps: string[];
+  rank_lo: number;
+  rank_hi: number;
+  farm_hours: number;
+  farm_cost_usd: number;
+  farm_expected_usd_per_hour: number;
+  farm_verdict: FarmVerdictLabel;
 }
 
 /** A protocol whose token already trades: the market's own value, kept apart. */
@@ -186,6 +262,13 @@ export interface RadarData {
   floor_usd: number;
   model: ModelConstants;
   model_version: string;
+  /** Protocols counted in the snapshot (758) — the full coverage accounting. */
+  total_counted: number;
+  /** Protocols with a token record, kept off the board. */
+  launched_count: number;
+  calibration: Calibration;
+  odds_validation: OddsValidation;
+  bootstrap: BootstrapInfo;
   watchlist_size: number;
   board_size: number;
   early_size: number;
@@ -221,10 +304,12 @@ export function ageDays(asOf: string, listedAt: string | null): number | null {
   return Math.max(0, Math.floor((a - b) / DAY_MS));
 }
 
-/** The size multiple: 0.55 at the $5M floor, falling log-linearly to 0.14. */
-export function sizeMultiple(tvlUsd: number, model: ModelConstants): number {
+/** The size multiple from the fitted curve: 10^(intercept + slope x log10
+ *  (TVL / $5M)), clamped to [0.08, 0.70] so no row is scored on an
+ *  extrapolated tail the 128 launched peers never show. */
+export function sizeMultiple(tvlUsd: number, calibration: Calibration, model: ModelConstants): number {
   const t = Math.log10(Math.max(tvlUsd, 1) / model.size_floor_tvl);
-  return clamp(model.size_top - model.size_slope * t, model.size_bottom, model.size_top);
+  return clamp(Math.pow(10, calibration.intercept + calibration.slope * t), 0.08, 0.7);
 }
 
 /** The growth multiplier from the seven-day TVL change, clamped. */
@@ -246,14 +331,16 @@ export function launchOdds(tvlUsd: number, age: number | null, model: ModelConst
   return clamp(model.odds_base + model.odds_age_weight * ageScore + model.odds_size_weight * sizeScore, model.odds_floor, model.odds_cap);
 }
 
-/** The four factors and the implied value one protocol gets under `model`. */
+/** The four factors and the implied value one protocol gets under `model`
+ *  with the fitted size curve `calibration`. */
 export function impliedValue(
   protocol: SnapshotProtocol,
   asOf: string,
   model: ModelConstants,
+  calibration: Calibration,
 ): { implied: number; sizeMult: number; growthPct: number; growthMult: number; maturityMult: number; odds: number; age: number | null } {
   const age = ageDays(asOf, protocol.listed_at);
-  const sizeMult = sizeMultiple(protocol.tvl_usd, model);
+  const sizeMult = sizeMultiple(protocol.tvl_usd, calibration, model);
   const { growthPct, mult: growthMult } = growthMultiplier(protocol.change_7d, model);
   const maturityMult = maturityMultiplier(age, model);
   const odds = launchOdds(protocol.tvl_usd, age, model);
@@ -439,8 +526,161 @@ export function stepText(step: FarmStep): string {
   return s;
 }
 
+/** A small seeded PRNG (mulberry32): every split and resample below is
+ *  reproducible, so two runs on the same snapshot write the same bytes. */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Fisher–Yates shuffle driven by `rand`, returning a new array. */
+function shuffled<T>(items: T[], rand: () => number): T[] {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    const tmp = a[i]!;
+    a[i] = a[j]!;
+    a[j] = tmp;
+  }
+  return a;
+}
+
+/** Least squares y = intercept + slope * x, with R². */
+function ols(xs: number[], ys: number[]): { intercept: number; slope: number; r2: number } {
+  const n = xs.length;
+  const mx = xs.reduce((s, v) => s + v, 0) / n;
+  const my = ys.reduce((s, v) => s + v, 0) / n;
+  let sxx = 0;
+  let sxy = 0;
+  let sst = 0;
+  for (let i = 0; i < n; i++) {
+    sxx += (xs[i]! - mx) ** 2;
+    sxy += (xs[i]! - mx) * (ys[i]! - my);
+    sst += (ys[i]! - my) ** 2;
+  }
+  const slope = sxx === 0 ? 0 : sxy / sxx;
+  const intercept = my - slope * mx;
+  let sse = 0;
+  for (let i = 0; i < n; i++) sse += (ys[i]! - (intercept + slope * xs[i]!)) ** 2;
+  return { intercept, slope, r2: sst === 0 ? 0 : 1 - sse / sst };
+}
+
+/** The launched peers that record a market cap: the size curve's training set. */
+function calibrationPeers(snapshot: Snapshot): SnapshotProtocol[] {
+  return snapshot.protocols.filter((p) => p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0);
+}
+
+/** Fit the size curve on `peers` and validate it held-out and walk-forward.
+ *  Held-out is a seeded random 80/20 split; walk-forward trains on
+ *  protocols listed before 2025-06-01 and tests on those listed after.
+ *  Both are scored against a median-ratio baseline, so a reader can see
+ *  whether the curve earns its keep. */
+export function fitSizeCurve(snapshot: Snapshot, model: ModelConstants = MODEL): Calibration {
+  const peers = calibrationPeers(snapshot);
+  const xs = peers.map((p) => Math.log10(p.tvl_usd / model.size_floor_tvl));
+  const ys = peers.map((p) => Math.log10(p.mcap_usd! / p.tvl_usd));
+  const fit = ols(xs, ys);
+  const medianY = [...ys].sort((a, b) => a - b)[Math.floor(ys.length / 2)]!;
+  const mae = (idxs: number[], f: { intercept: number; slope: number }): number =>
+    idxs.reduce((s, i) => s + Math.abs(ys[i]! - (f.intercept + f.slope * xs[i]!)), 0) / Math.max(1, idxs.length);
+  const baselineMae = (idxs: number[]): number =>
+    idxs.reduce((s, i) => s + Math.abs(ys[i]! - medianY), 0) / Math.max(1, idxs.length);
+  // Held-out: seeded random 80/20 split.
+  const order = shuffled(peers.map((_, i) => i), mulberry32(42));
+  const cut = Math.floor(order.length * 0.8);
+  const trainIdx = order.slice(0, cut);
+  const testIdx = order.slice(cut);
+  const heldFit = ols(trainIdx.map((i) => xs[i]!), trainIdx.map((i) => ys[i]!));
+  // Walk-forward: listed before 2025-06-01 trains, the rest tests.
+  // Protocols with no listing date sit in neither split.
+  const wfTrain = peers.map((_, i) => i).filter((i) => peers[i]!.listed_at !== null && peers[i]!.listed_at! < '2025-06-01');
+  const wfTest = peers.map((_, i) => i).filter((i) => peers[i]!.listed_at !== null && peers[i]!.listed_at! >= '2025-06-01');
+  const wfFit = wfTrain.length >= 10 && wfTest.length > 0 ? ols(wfTrain.map((i) => xs[i]!), wfTrain.map((i) => ys[i]!)) : fit;
+  return {
+    n: peers.length,
+    intercept: round4(fit.intercept),
+    slope: round4(fit.slope),
+    r2: round4(fit.r2),
+    heldout_mae_log10: round4(mae(testIdx, heldFit)),
+    heldout_baseline_mae_log10: round4(baselineMae(testIdx)),
+    walkforward_mae_log10: round4(mae(wfTest, wfFit)),
+    walkforward_baseline_mae_log10: round4(baselineMae(wfTest)),
+    walkforward_train_n: wfTrain.length,
+    walkforward_test_n: wfTest.length,
+  };
+}
+
+/** AUC by Mann–Whitney (ties count half) for scored positives vs negatives. */
+function auc(scores: { score: number; label: 1 | 0 }[]): number {
+  const pos = scores.filter((s) => s.label === 1);
+  const neg = scores.filter((s) => s.label === 0);
+  if (pos.length === 0 || neg.length === 0) return 0.5;
+  let wins = 0;
+  for (const a of pos) for (const b of neg) wins += a.score > b.score ? 1 : a.score === b.score ? 0.5 : 0;
+  return wins / (pos.length * neg.length);
+}
+
+/** Brier score: mean squared error of the predicted launch probability. */
+function brier(scores: { score: number; label: 1 | 0 }[]): number {
+  return scores.reduce((s, x) => s + (x.score - x.label) ** 2, 0) / Math.max(1, scores.length);
+}
+
+/** Validate the launch-odds formula: held-out random split and walk-forward
+ *  by listing date, AUC and Brier for launched-vs-pre-token over the
+ *  non-wrapped protocols. The odds formula has no fitted parameters, so the
+ *  same formula is scored on both splits — the splits test the formula, not
+ *  a refit. */
+export function validateOdds(snapshot: Snapshot, model: ModelConstants = MODEL): OddsValidation {
+  const pool = snapshot.protocols.filter((p) => !isWrappedOrStakedProduct(p));
+  const scored = pool.map((p) => ({
+    score: launchOdds(p.tvl_usd, ageDays(snapshot.as_of, p.listed_at), model),
+    label: (recordsNoToken(p) ? 0 : 1) as 1 | 0,
+    listed_at: p.listed_at,
+  }));
+  const order = shuffled(scored.map((_, i) => i), mulberry32(7));
+  const cut = Math.floor(order.length * 0.8);
+  const heldTest = order.slice(cut).map((i) => scored[i]!);
+  // Walk-forward: protocols with no listing date sit in neither split.
+  const wfTrain = scored.filter((s) => s.listed_at !== null && s.listed_at < '2025-06-01');
+  const wfTest = scored.filter((s) => s.listed_at !== null && s.listed_at >= '2025-06-01');
+  return {
+    n: pool.length,
+    heldout_auc: round4(auc(heldTest)),
+    heldout_brier: round4(brier(heldTest)),
+    walkforward_auc: round4(auc(wfTest)),
+    walkforward_brier: round4(brier(wfTest)),
+    walkforward_train_n: wfTrain.length,
+    walkforward_test_n: wfTest.length,
+  };
+}
+
+/** The costed farm verdict for one row: hours, gas, and the expected
+ *  dollars per hour of one farmer's share under the stated split. */
+export function farmVerdict(econ: FarmEconomics, implied: number, odds: number): FarmVerdict {
+  const weeks = econ.hold_days / 7;
+  const round2 = (n: number): number => Math.round(n * 100) / 100;
+  const hours = round2(0.25 + weeks * (10 / 60) + 0.33);
+  const cost = round2(econ.setup_gas_usd + weeks * econ.weekly_gas_usd);
+  const expected = round4(((econ.farmer_pool_5pct_usd / FARMERS_ASSUMED) * odds - cost) / hours);
+  const verdict: FarmVerdictLabel = expected >= 100 ? 'Strong' : expected >= 10 ? 'Worth it' : expected >= 0 ? 'Marginal' : 'Skip';
+  return { hours, cost_usd: cost, expected_usd_per_hour: expected, verdict };
+}
+
 /** The protocols the board ranks, strongest first, with ranks 1..n. */
-export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): BoardRow[] {
+export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): {
+  board: BoardRow[];
+  calibration: Calibration;
+  oddsValidation: OddsValidation;
+  bootstrap: BootstrapInfo;
+} {
+  const calibration = fitSizeCurve(snapshot, model);
+  const oddsValidation = validateOdds(snapshot, model);
   const index = bySlug(snapshot.protocols);
   const chosen = new Map<string, SnapshotProtocol>();
   // The watchlist is the floor: every slug it names, even one the snapshot
@@ -458,7 +698,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
   }
 
   const scored = [...chosen.values()].map((p) => {
-    const v = impliedValue(p, snapshot.as_of, model);
+    const v = impliedValue(p, snapshot.as_of, model, calibration);
     return { p, ...v };
   });
   scored.sort((a, b) => b.implied - a.implied || b.p.tvl_usd - a.p.tvl_usd || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
@@ -466,29 +706,84 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
   for (let i = 1; i < scored.length; i++) {
     if (scored[i]!.implied >= scored[i - 1]!.implied) scored[i]!.implied = Math.max(1, scored[i - 1]!.implied - 1);
   }
-  return scored.map((s, i) => ({
-    rank: i + 1,
-    slug: s.p.slug,
-    name: s.p.name,
-    category: s.p.category,
-    chains: s.p.chains,
-    tvl_usd: s.p.tvl_usd,
-    change_7d: s.p.change_7d,
-    listed_at: s.p.listed_at,
-    age_days: s.age,
-    watchlist: snapshot.watchlist.includes(s.p.slug),
-    token_status: 'pre-token' as const,
-    implied_value_usd: s.implied,
-    model: {
-      size_multiple: round4(s.sizeMult),
-      growth_multiplier: round4(s.growthMult),
-      maturity_multiplier: round4(s.maturityMult),
-      launch_odds: round4(s.odds),
+
+  // Bootstrap rank ranges: 200 seeded resamples of the calibration peers,
+  // refit the size curve, rescore, and record each protocol's rank.
+  const BOOTSTRAP_REPLICATES = 200;
+  const BOOTSTRAP_SEED = 20261114;
+  const peers = calibrationPeers(snapshot);
+  const peerXs = peers.map((p) => Math.log10(p.tvl_usd / model.size_floor_tvl));
+  const peerYs = peers.map((p) => Math.log10(p.mcap_usd! / p.tvl_usd));
+  const ranksBySlug = new Map<string, number[]>();
+  for (const s of scored) ranksBySlug.set(s.p.slug, []);
+  const rand = mulberry32(BOOTSTRAP_SEED);
+  for (let b = 0; b < BOOTSTRAP_REPLICATES; b++) {
+    const idxs: number[] = [];
+    for (let i = 0; i < peers.length; i++) idxs.push(Math.floor(rand() * peers.length));
+    const refit = ols(idxs.map((i) => peerXs[i]!), idxs.map((i) => peerYs[i]!));
+    const bootCal: Calibration = { ...calibration, intercept: refit.intercept, slope: refit.slope };
+    const rescored = scored.map((s) => ({
+      slug: s.p.slug,
+      implied: Math.max(
+        1,
+        Math.round(
+          s.p.tvl_usd *
+            sizeMultiple(s.p.tvl_usd, bootCal, model) *
+            s.growthMult *
+            s.maturityMult *
+            s.odds,
+        ),
+      ),
+      tvl: s.p.tvl_usd,
+    }));
+    rescored.sort((x, y) => y.implied - x.implied || y.tvl - x.tvl || (x.slug < y.slug ? -1 : x.slug > y.slug ? 1 : 0));
+    rescored.forEach((r, i) => ranksBySlug.get(r.slug)!.push(i + 1));
+  }
+  const rankRange = (slug: string): { lo: number; hi: number } => {
+    const arr = [...ranksBySlug.get(slug)!].sort((a, b) => a - b);
+    return {
+      lo: arr[Math.floor(0.1 * (arr.length - 1))]!,
+      hi: arr[Math.ceil(0.9 * (arr.length - 1))]!,
+    };
+  };
+
+  const board = scored.map((s, i) => {
+    const econ = farmEconomics(s.p, s.age, s.implied);
+    const verdict = farmVerdict(econ, s.implied, s.odds);
+    const range = rankRange(s.p.slug);
+    return {
+      rank: i + 1,
+      slug: s.p.slug,
+      name: s.p.name,
+      category: s.p.category,
+      chains: s.p.chains,
+      tvl_usd: s.p.tvl_usd,
+      change_7d: s.p.change_7d,
+      listed_at: s.p.listed_at,
       age_days: s.age,
-    },
-    farm: farmEconomics(s.p, s.age, s.implied),
-    farm_steps: farmSteps(s.p, s.age).map(stepText),
-  }));
+      watchlist: snapshot.watchlist.includes(s.p.slug),
+      token_status: 'pre-token' as const,
+      implied_value_usd: s.implied,
+      model: {
+        size_multiple: round4(s.sizeMult),
+        growth_multiplier: round4(s.growthMult),
+        maturity_multiplier: round4(s.maturityMult),
+        launch_odds: round4(s.odds),
+        age_days: s.age,
+      },
+      farm: econ,
+      farm_steps: farmSteps(s.p, s.age).map(stepText),
+      rank_lo: range.lo,
+      rank_hi: range.hi,
+      farm_verdict: verdict,
+    };
+  });
+  return {
+    board,
+    calibration,
+    oddsValidation,
+    bootstrap: { replicates: BOOTSTRAP_REPLICATES, seed: BOOTSTRAP_SEED, percentile_lo: 10, percentile_hi: 90 },
+  };
 }
 
 /** The live-token protocols, by market cap, for the dashboard's "Already trading" view. */
@@ -530,12 +825,18 @@ export function radarRow(row: BoardRow): RadarRow {
     farm_hold_days: row.farm.hold_days,
     farmer_pool_5pct_usd: row.farm.farmer_pool_5pct_usd,
     farm_steps: row.farm_steps,
+    rank_lo: row.rank_lo,
+    rank_hi: row.rank_hi,
+    farm_hours: row.farm_verdict.hours,
+    farm_cost_usd: row.farm_verdict.cost_usd,
+    farm_expected_usd_per_hour: row.farm_verdict.expected_usd_per_hour,
+    farm_verdict: row.farm_verdict.verdict,
   };
 }
 
 /** Everything the dashboard renders, from the snapshot. */
 export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): { board: BoardRow[]; radar: RadarData } {
-  const board = buildBoard(snapshot, model);
+  const { board, calibration, oddsValidation, bootstrap } = buildBoard(snapshot, model);
   const live = liveRows(snapshot);
   const early = board.filter((r) => !r.watchlist).length;
   const radar: RadarData = {
@@ -544,6 +845,11 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     floor_usd: snapshot.floor_usd,
     model,
     model_version: MODEL_VERSION,
+    total_counted: snapshot.protocols.length,
+    launched_count: snapshot.protocols.filter((p) => !recordsNoToken(p)).length,
+    calibration,
+    odds_validation: oddsValidation,
+    bootstrap,
     watchlist_size: snapshot.watchlist.length,
     board_size: board.length,
     early_size: early,
