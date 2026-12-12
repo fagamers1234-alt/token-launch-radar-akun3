@@ -88,6 +88,11 @@ tbody tr.selected { background: #1a2c4d; }
 .odds.high { background: #12351f; color: var(--green); }
 .odds.mid { background: #33290e; color: var(--amber); }
 .odds.low { background: #2a1a1a; color: var(--red); }
+.verdict { display: inline-block; padding: 2px 7px; border-radius: 20px; text-align: center; font: 700 11.5px var(--mono); white-space: nowrap; }
+.verdict.strong { background: #12351f; color: var(--green); }
+.verdict.worth { background: #0f2c3d; color: var(--cyan); }
+.verdict.marginal { background: #33290e; color: var(--amber); }
+.verdict.skip { background: #2a1a1a; color: var(--red); }
 .hint { margin: 12px 0 0; color: var(--muted); font-size: 12.5px; }
 #drawer {
   position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 94vw);
