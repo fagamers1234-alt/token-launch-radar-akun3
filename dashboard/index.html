@@ -10,7 +10,7 @@
 <header class="top">
   <div class="top-inner">
     <div>
-      <p class="kicker">TOKEN LAUNCH RADAR &middot; AKUN3-ODDS-2</p>
+      <p class="kicker">TOKEN LAUNCH RADAR &middot; AKUN3-ODDS-3</p>
       <h1>Which protocol without a token would be worth the most if it launched one?</h1>
       <p class="lede">Evidence first: <strong id="stat-counted">758</strong> protocols counted in the sealed snapshot, <strong id="stat-rows">198</strong> pre-token protocols ranked. The size curve is fitted on <strong id="stat-cal">128</strong> launched peers that record a market cap — not guessed — and validated held-out: launch-odds AUC <strong id="lede-auc">…</strong>, Brier <strong id="lede-brier">…</strong>. Every row carries a bootstrap rank range and a costed farm verdict in $/hour.</p>
       <p class="meta" id="snapshot-meta">Snapshot …</p>
@@ -88,15 +88,20 @@
     <h2>How the model works</h2>
     <p>The board's implied value is this entry's own claim, built only from the snapshot's figures. No protocol name is ever special-cased: the same function scores every row.</p>
     <h3>Validation, up front</h3>
-    <p id="validation-text">Size curve: fitted on 128 launched peers (log10(mcap/TVL) = −0.176 + −0.478 × log10(TVL/$5M), R² 0.168). Held-out random 80/20: MAE 0.657 in log10 (median-ratio baseline 0.783, i.e. about ×4.5 vs ×6.1). Walk-forward (train listed before 2025-06-01, n=75; test after, n=20): MAE 0.799 vs baseline 0.910. Launch odds (n=442 non-wrapped protocols): held-out AUC 0.660, Brier 0.234; walk-forward (train n=210, test n=173): AUC 0.662, Brier 0.217. Rank ranges: 10th–90th percentile over 200 seeded bootstrap refits of the size curve. These numbers are computed from the same sealed snapshot at build time — they are the model checking itself, not an external score.</p>
+    <p id="validation-text">Size curve: fitted on 128 launched peers (log10(mcap/TVL) = −0.176 + −0.478 × log10(TVL/$5M), R² 0.168). Held-out random 80/20: MAE 0.657 in log10 (median-ratio baseline 0.783, i.e. median factor ×3.3 vs ×5.0). Walk-forward (train listed before 2025-06-01, n=75; test after, n=20): MAE 0.799 vs baseline 0.910 (median factor ×5.0 vs ×4.7). Launch odds (n=442 non-wrapped protocols): held-out AUC 0.763, Brier 0.195; walk-forward (train n=210, test n=173): AUC 0.625, Brier 0.214. Rank ranges: 10th–90th percentile over 200 seeded bootstrap refits of the size curve. These numbers are computed from the same sealed snapshot at build time — they are the model checking itself, not an external score.</p>
     <pre class="formula" id="formula-text">implied value = TVL × size multiple × growth multiple × maturity multiple × launch odds
 
 size multiple     fitted on the launched peers (see validation above)
 growth multiple   1 + clamp(7-day TVL change, −50%, +100%) ÷ 100 × 0.6
 maturity multiple 0.75 + 0.25 × min(days listed, 1095) ÷ 1095 (unknown age: 365 days)
-launch odds       clamp(0.30 + 0.22 × age score + 0.18 × size score, 0.15, 0.90)</pre>
+launch odds       ensemble (average) of a fitted logistic regression and a seeded extra-trees
+                  forest over 15 features: log TVL (+square+cube), age (+square), 7-day momentum,
+                  chain breadth, leave-one-out chain launched-rate and category launched-share,
+                  name shape and keywords, TVL and age ranks inside the category</pre>
     <h3>The fitted size curve</h3>
     <p>Of the 758 protocols the snapshot counts, 416 record a token and 128 of those record a market cap. Those 128 launched peers are the size curve's training set: log10(market cap ÷ TVL) is fitted by least squares against log10(TVL ÷ $5M). Market cap is circulating value, so it understates fully-diluted value — the fitted curve is a lower-bound-style calibration, clamped to a multiple of 0.08–0.70 so no row is scored on an extrapolated tail the peers never show. The fit is weak (R² ≈ 0.17, see the validation line above): the curve beats a median-ratio baseline held-out, but the scatter is wide, and the dashboard says so rather than hiding it.</p>
+    <h3>Launch odds (fitted ensemble)</h3>
+    <p>The launch odds are the average of two fitted models trained on the 442 non-wrapped protocols, labelled by whether the snapshot records a token for them: a logistic regression and a seeded extra-trees forest (150 trees), over fifteen features — log TVL and its square and cube, age and its square, seven-day momentum, chain breadth, the chain launched-rate and the category launched-share (both leave-one-out encoded, so a protocol never votes for itself), name shape and keywords, and the protocol's TVL and age ranks inside its own category. Both models are validated held-out (AUC 0.763, Brier 0.195) and walk-forward (AUC 0.625, Brier 0.214); the walk-forward figure is the weaker one, because protocols listed recently have had less time to launch, so their labels are noisier — the dashboard reports it anyway. No gradient-boosted trees: they overfit a pool this small.</p>
     <h3>Rank ranges (bootstrap)</h3>
     <p>Each row's rank range is the 10th–90th percentile of its rank over 200 seeded refits of the size curve, resampling the 128 launched peers with replacement. A narrow range means the rank survives refitting the curve; a wide one means it does not. The point rank is the board's rank under the full-sample fit.</p>
     <h3>Farm verdicts ($/hour)</h3>
@@ -116,7 +121,7 @@ launch odds       clamp(0.30 + 0.22 × age score + 0.18 × size score, 0.15, 0.9
 </aside>
 
 <footer>
-  <p>Token Launch Radar · model akun3-odds-2 · Built from a sealed DefiLlama snapshot (see the snapshot line above). Static page: no network, no fetch, no framework. Implied values are this entry's own claims, never make.fun's.</p>
+  <p>Token Launch Radar · model akun3-odds-3 · Built from a sealed DefiLlama snapshot (see the snapshot line above). Static page: no network, no fetch, no framework. Implied values are this entry's own claims, never make.fun's.</p>
 </footer>
 
 <script src="../data.js"></script>
